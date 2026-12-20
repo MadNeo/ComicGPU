@@ -1,18 +1,27 @@
-# ComicGPU 0.2.1
+# ComicGPU 0.2.2
 
-## Wijzigingen
+## Wijzigingen in 0.2.2
+
+- De werkruimte toont de actieve uitvoermap. Gebruik **Uitvoermap wijzigen**, kies een map en klik op **Opslaan**. Bij een wijziging vanuit een andere sessie waarschuwt de export.
+- Directe export schrijft de CBZ eerst naar een tijdelijk bestand in de uitvoermap. Een bestaande naam krijgt een volgnummer, bijvoorbeeld `Boek_verbeterd (2).cbz`.
+- Bij een fout gaat de batch door met de volgende comic. De resultaten staan onder de exportknop. Een profielwissel behoudt uitgesloten pagina’s.
+- Ook .rar, .jfif en .jpe worden herkend. Mac-hulpbestanden worden genegeerd. Beveiligde en meerdelige RAR-archieven vereisen voorafgaande verwerking.
+
+## Instellingen en CBR
 
 CBR wordt nu met ingebouwde UnRAR uitgepakt, inclusief RAR5-ondersteuning. Windows tar.exe is hiervoor niet meer nodig. Versleutelde of onvolledige archieven melden een fout.
 
 Open **Instellingen** bovenaan. Kies een bestaande uitvoermap met **Map kiezen** of vul het absolute pad in. Stel het aantal parallelle pagina’s, standaardprofiel en GPU-voorkeur in en klik **Opslaan**. Het profiel geldt voor nieuwe uploads. Met een uitvoermap worden bestanden daar rechtstreeks opgeslagen met een unieke naam. Zonder uitvoermap blijft downloaden beschikbaar. Bij de webserver is de uitvoermap een map op de server. Instellingen worden per Windows-gebruiker bewaard onder LOCALAPPDATA/ComicGPU.
 
-De vorige Rust-versie staat op branch `backup/rust-0.2.0`. De portable exe vereist Edge WebView2 en is niet digitaal ondertekend. De Windows-interface moet nog op een Windows-pc worden gecontroleerd.
+De vorige Rust-versie staat op branch `backup/rust-0.2.1`. De portable exe vereist Edge WebView2 en is niet digitaal ondertekend. De Windows-interface moet nog op een Windows-pc worden gecontroleerd.
 
 ## Bouwen
 
-Gebruik `bash tools/build-portable.sh` voor een GNU-crossbuild. De executable staat onder `dist/ComicGPU-Windows-0.2.1-x64.exe`. De ingebouwde UnRAR-component valt onder de voorwaarden in `licenses/UnRAR.txt`.
+Gebruik `bash tools/build-portable.sh` voor een GNU-crossbuild. De executable staat onder `dist/ComicGPU-Windows-0.2.2-x64.exe`. De ingebouwde UnRAR-component valt onder de voorwaarden in `licenses/UnRAR.txt`.
 
 ## Docker / Proxmox
+
+Compose bewaart instellingen en uitvoer in afzonderlijke volumes. Kies voor directe opslag in het uitvoervolume `/home/comic/output`. Laat het pad leeg om via de browser te downloaden. Kopieer eventuele gegevens uit een oude container vóór vervanging.
 
 Vanuit een checkout van deze repository in je Docker-VM:
 
@@ -44,7 +53,7 @@ De standaard server luistert op `127.0.0.1:8501`. Stel voor je LAN `COMICGPU_BIN
 6. Markeer beoordeelde pagina’s. Sluit ongewenste pagina’s zelf uit. Splits brede pagina’s desgewenst in het midden, met een optie voor rechterhelft eerst.
 7. Kies 1–4 parallelle pagina’s en verwerk alle comics. Download elke verbeterde CBZ via de getoonde links.
 
-Uploads en resultaten worden in geheugen verwerkt. De werkruimte blijft bestaan zolang de server draait, maar de browserinstellingen verdwijnen na herladen. Verwijder afgehandelde comics met de verwijderknop. Bij grote scans of weinig RAM gebruik je één parallelle pagina en kleine batches. De volledige uitvoer van één comic staat tijdens export in geheugen.
+Uploads worden in geheugen verwerkt. De werkruimte blijft bestaan zolang de server draait, maar de browserinstellingen verdwijnen na herladen. Verwijder afgehandelde comics met de verwijderknop. Bij grote scans of weinig RAM gebruik je één parallelle pagina en kleine batches. Bij downloaden blijft de hele CBZ in geheugen tot de downloadlink wordt vrijgegeven.
 
 ## Functies en grenzen
 
@@ -87,4 +96,4 @@ cargo build --locked -p comicgpu-server
 cargo build --locked -p comicgpu-desktop --target x86_64-pc-windows-msvc
 ```
 
-De tests controleren pixelbehoud bij het digitale profiel, filteruitvoer, invoervalidatie, natuurlijk sorteren, beschadigde pagina’s, duplicaatsignalen, manga-splitsing, ComicInfo-remapping, beoordeling vóór export en cropmarges. De GPU-test draait wanneer een adapter beschikbaar is. De GitHub-workflow bouwt de Linux-server en Windows-uitvoer. Tijdens de migratie zijn daarnaast upload, profielkeuze, preview, beoordeling, batch-export en downloaden in een headless browser getest. De Windows-app is vanaf Linux naar Windows gecompileerd, maar niet op een Windows-desktop uitgevoerd. GPU-verwerking is getest via een softwarematige adapter (llvmpipe), nog niet op een fysieke RTX 4080. Een eenvoudig RAR4-archief is via libarchive ingelezen; niet alle RAR-varianten zijn getest.
+De tests controleren pixelbehoud bij het digitale profiel, filteruitvoer, invoervalidatie, natuurlijk sorteren, beschadigde pagina’s, duplicaatsignalen, manga-splitsing, ComicInfo-remapping, beoordeling vóór export en cropmarges. De GPU-test draait wanneer een adapter beschikbaar is. De GitHub-workflow bouwt de Linux-server en Windows-uitvoer. Tijdens de migratie zijn daarnaast upload, profielkeuze, preview, beoordeling, batch-export en downloaden in een headless browser getest. De Windows-app is vanaf Linux naar Windows gecompileerd, maar niet op een Windows-desktop uitgevoerd. GPU-verwerking is getest via een softwarematige adapter (llvmpipe), nog niet op een fysieke RTX 4080. Een eenvoudig RAR4-archief is via UnRAR ingelezen; niet alle RAR-varianten zijn getest.

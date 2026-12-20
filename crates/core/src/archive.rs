@@ -3,7 +3,7 @@ use anyhow::{ensure, Context, Result};
 use rayon::prelude::*;
 use serde::Serialize;
 use std::{
-    io::{Cursor, Read, Write},
+    io::{Cursor, Read, Seek, Write},
     path::Path,
 };
 use xmltree::{Element, XMLNode};
@@ -28,6 +28,10 @@ pub struct Book {
     pub metadata: Option<Vec<u8>>,
     pub warnings: Vec<String>,
 }
+fn ignored(name: &str) -> bool {
+    name.split(['/', '\\'])
+        .any(|s| s.eq_ignore_ascii_case("__MACOSX") || s.starts_with("._"))
+}
 fn image_name(name: &str) -> bool {
     matches!(
         Path::new(name)
@@ -36,7 +40,7 @@ fn image_name(name: &str) -> bool {
             .unwrap_or("")
             .to_ascii_lowercase()
             .as_str(),
-        "jpg" | "jpeg" | "png" | "webp" | "bmp" | "tif" | "tiff"
+        "jpg" | "jfif" | "jpe" | "jpeg" | "png" | "webp" | "bmp" | "tif" | "tiff"
     )
 }
 fn bounded_read(reader: impl Read, maximum: u64) -> Result<Vec<u8>> {
@@ -59,6 +63,14 @@ pub fn read_book(data: &[u8], _filename: &str) -> Result<Book> {
         let mut archive = unrar::Archive::new(&path)
             .open_for_processing()
             .context("CBR openen mislukt (beschadigd, versleuteld of onvolledig archief)")?;
+        ensure!(
+            !archive.has_encrypted_headers(),
+            "Dit CBR-bestand vereist een wachtwoord. Maak eerst een onversleutelde kopie."
+        );
+        ensure!(
+            matches!(archive.volume_info(), unrar::VolumeInfo::None),
+            "Dit RAR-archief bestaat uit meerdere delen. Voeg alle delen eerst samen tot één CBZ."
+        );
         let mut count = 0;
         let mut total = 0_u64;
         while let Some(header) = archive.read_header().context("CBR-header lezen mislukt")? {
@@ -71,9 +83,11 @@ pub fn read_book(data: &[u8], _filename: &str) -> Result<Book> {
                 .context("Ongeldige archiefgrootte")?;
             ensure!(total <= MAX_BYTES, "Uitgepakte inhoud groter dan 512 MB");
             archive = if header.entry().is_file()
+                && !ignored(&name)
                 && (image_name(&name) || name.to_ascii_lowercase().ends_with("comicinfo.xml"))
             {
                 ensure!(size <= MAX_PAGE_BYTES, "Pagina groter dan 64 MB");
+                ensure!(!header.entry().is_encrypted(), "CBR-pagina {name} vereist een wachtwoord. Maak eerst een onversleutelde kopie.");
                 let (bytes, rest) = header
                     .read()
                     .with_context(|| format!("CBR-pagina uitpakken mislukt: {name}"))?;
@@ -88,7 +102,9 @@ pub fn read_book(data: &[u8], _filename: &str) -> Result<Book> {
             };
         }
     } else {
-        let mut archive = ZipArchive::new(Cursor::new(data))?;
+        let mut archive = ZipArchive::new(Cursor::new(data)).context(
+            "Geen geldig ZIP- of RAR-archief. Controleer het bestand en of de download compleet is",
+        )?;
         ensure!(archive.len() <= 3000, "Meer dan 3000 archiefitems");
         let mut total = 0_u64;
         for index in 0..archive.len() {
@@ -98,6 +114,9 @@ pub fn read_book(data: &[u8], _filename: &str) -> Result<Book> {
                 .context("Archiefgrootte ongeldig")?;
             ensure!(total <= MAX_BYTES, "Uitgepakte inhoud groter dan 512 MB");
             let name = entry.name().to_string();
+            if ignored(&name) {
+                continue;
+            }
             if image_name(&name) || name.to_ascii_lowercase().ends_with("comicinfo.xml") {
                 members.push((name, bounded_read(entry, MAX_PAGE_BYTES)?));
             }
@@ -151,7 +170,15 @@ pub fn read_book(data: &[u8], _filename: &str) -> Result<Book> {
         }
         source_index += 1;
     }
-    ensure!(!book.pages.is_empty(), "Geen leesbare pagina’s");
+    if book.pages.is_empty() {
+        anyhow::bail!(
+            "Geen leesbare pagina’s. {}",
+            book.warnings
+                .first()
+                .map(String::as_str)
+                .unwrap_or("Ondersteund zijn JPEG, PNG, WebP, BMP en TIFF.")
+        );
+    }
     Ok(book)
 }
 fn update_metadata(bytes: &[u8], mapping: &[(usize, Vec<usize>)], total: usize) -> Result<Vec<u8>> {
@@ -198,6 +225,22 @@ pub fn export_book(
     workers: usize,
     allow_unreviewed: bool,
 ) -> Result<Vec<u8>> {
+    Ok(export_to(
+        book,
+        options,
+        workers,
+        allow_unreviewed,
+        Cursor::new(Vec::new()),
+    )?
+    .into_inner())
+}
+pub fn export_to<W: Write + Seek>(
+    book: &Book,
+    options: &[Options],
+    workers: usize,
+    allow_unreviewed: bool,
+    output: W,
+) -> Result<W> {
     ensure!(
         options.len() == book.pages.len(),
         "Instellingen horen niet bij dit aantal pagina’s"
@@ -223,7 +266,7 @@ pub fn export_book(
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(workers)
         .build()?;
-    let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+    let mut archive = ZipWriter::new(output);
     let mut counter = 0;
     let mut mapping = Vec::new();
     // Only one worker-sized chunk of decoded/output pages exists at a time.
@@ -256,5 +299,5 @@ pub fn export_book(
         archive.start_file("ComicInfo.xml", SimpleFileOptions::default())?;
         archive.write_all(&update_metadata(metadata, &mapping, counter)?)?;
     }
-    Ok(archive.finish()?.into_inner())
+    Ok(archive.finish()?)
 }

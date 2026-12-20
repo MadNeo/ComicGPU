@@ -162,6 +162,7 @@ async fn preview(
 struct Export {
     #[serde(default)]
     filename: String,
+    expected_directory: Option<String>,
     options: Vec<Options>,
     workers: usize,
     allow_unreviewed: bool,
@@ -173,22 +174,50 @@ async fn export(
 ) -> ApiResult<Response> {
     let book = book(&state, &id)?;
     let permit = state.gate.clone().acquire_owned().await.map_err(error)?;
-    let filename = request.filename.clone();
-    let bytes = tokio::task::spawn_blocking(move || {
+    enum Output {
+        Saved(std::path::PathBuf),
+        Download(Vec<u8>),
+    }
+    let result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
         let _permit = permit;
-        comicgpu_core::export_book(
+        let directory = settings::load().output_directory;
+        if let Some(expected) = request.expected_directory {
+            anyhow::ensure!(
+                directory == expected,
+                "Uitvoermap gewijzigd. Controleer en bewaar de instellingen opnieuw."
+            );
+        }
+        if !directory.is_empty() {
+            let path = settings::save_output(
+                std::path::Path::new(&directory),
+                &request.filename,
+                |file| {
+                    comicgpu_core::export_to(
+                        &book,
+                        &request.options,
+                        request.workers,
+                        request.allow_unreviewed,
+                        file,
+                    )?;
+                    Ok(())
+                },
+            )?;
+            return Ok(Output::Saved(path));
+        }
+        Ok(Output::Download(comicgpu_core::export_book(
             &book,
             &request.options,
             request.workers,
             request.allow_unreviewed,
-        )
+        )?))
     })
     .await
     .map_err(error)?
     .map_err(error)?;
-    if let Some(path) = settings::save_output(&bytes, &filename).map_err(error)? {
-        return Ok(Json(serde_json::json!({"saved":path})).into_response());
-    }
+    let bytes = match result {
+        Output::Saved(path) => return Ok(Json(serde_json::json!({"saved":path})).into_response()),
+        Output::Download(bytes) => bytes,
+    };
     Ok((
         [
             (header::CONTENT_TYPE, "application/vnd.comicbook+zip"),

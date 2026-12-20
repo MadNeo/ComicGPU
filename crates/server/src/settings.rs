@@ -72,22 +72,59 @@ pub async fn choose_folder() -> ApiResult<Json<serde_json::Value>> {
     #[cfg(not(windows))]
     Err(error("Vul het pad naar een map op de server in"))
 }
-pub fn save_output(bytes: &[u8], filename: &str) -> anyhow::Result<Option<PathBuf>> {
-    let settings = load();
-    if settings.output_directory.is_empty() {
-        return Ok(None);
-    }
+pub fn save_output(
+    directory: &std::path::Path,
+    filename: &str,
+    write: impl FnOnce(&mut std::fs::File) -> anyhow::Result<()>,
+) -> anyhow::Result<PathBuf> {
+    use anyhow::Context;
     let name = filename.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
     let base = std::path::Path::new(&name)
         .file_stem()
         .and_then(|s| s.to_str())
         .filter(|s| !s.is_empty())
         .unwrap_or("comic");
-    let mut file = tempfile::NamedTempFile::new_in(&settings.output_directory)?;
-    file.write_all(bytes)?;
+    let mut file = tempfile::NamedTempFile::new_in(directory).with_context(|| {
+        format!(
+            "Controleer de uitvoermap en schrijfrechten: {}",
+            directory.display()
+        )
+    })?;
+    write(file.as_file_mut())?;
     file.as_file().sync_all()?;
-    let destination = PathBuf::from(settings.output_directory)
-        .join(format!("{base}_verbeterd_{}.cbz", new_token()));
-    file.persist_noclobber(&destination)?;
-    Ok(Some(destination))
+    for index in 1..=10000 {
+        let suffix = if index == 1 {
+            String::new()
+        } else {
+            format!(" ({index})")
+        };
+        let path = directory.join(format!("{base}_verbeterd{suffix}.cbz"));
+        match file.persist_noclobber(&path) {
+            Ok(_) => return Ok(path),
+            Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => file = e.file,
+            Err(e) => return Err(e.error.into()),
+        }
+    }
+    anyhow::bail!("Geen vrije bestandsnaam gevonden in de uitvoermap")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn output_is_unique_and_failed_export_leaves_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let save = |bytes: &[u8]| save_output(dir.path(), "Boek.cbr", |f| Ok(f.write_all(bytes)?));
+        let first = save(b"one").unwrap();
+        let second = save(b"two").unwrap();
+        assert_eq!(first, dir.path().join("Boek_verbeterd.cbz"));
+        assert_eq!(second, dir.path().join("Boek_verbeterd (2).cbz"));
+        assert_eq!(std::fs::read(first).unwrap(), b"one");
+        assert!(save_output(dir.path(), "fout", |f| {
+            f.write_all(b"partial")?;
+            anyhow::bail!("stop")
+        })
+        .is_err());
+        assert_eq!(dir.path().read_dir().unwrap().count(), 2);
+    }
 }

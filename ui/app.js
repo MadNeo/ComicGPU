@@ -117,13 +117,13 @@ function refreshBooks() {
 function addFiles(input) { return run(async () => {
   clearDownloads();
   const failures = [];
-  for (const file of [...input.files].filter(file => /\.(cbz|cbr|zip)$/i.test(file.name))) {
+  for (const file of [...input.files].filter(file => /\.(cbz|cbr|zip|rar)$/i.test(file.name))) {
     status(`Archief controleren · ${file.name}`);
     const form = new FormData(); form.append('file', file);
     try {
       const book = await (await api('books', { method: 'POST', body: form })).json();
       book.name = file.name;
-      book.options = book.pages.map(() => ({...emptyOptions(),gpu:defaults.gpu,deskew:defaults.profile!=="digital",crop:defaults.profile!=="digital",paper:defaults.profile==="scan"?.35:defaults.profile==="manga"?.25:0,grayscale:defaults.profile==="manga"}));
+      book.options = book.pages.map(() => profileOptions(defaults.profile));
       books.push(book);
     } catch (error) { failures.push(`${file.name}: ${error.message}`); }
   }
@@ -142,10 +142,19 @@ $('remove').onclick = () => run(async () => {
   books.splice(currentBook, 1); currentBook = 0; currentPage = 0;
   clearDownloads(); refreshBooks();
 });
+function profileOptions(profile) {
+  return {
+    ...emptyOptions(), gpu: defaults.gpu && gpuAvailable,
+    deskew: profile !== 'digital', crop: profile !== 'digital',
+    paper: profile === 'scan' ? .35 : profile === 'manga' ? .25 : 0,
+    grayscale: profile === 'manga'
+  };
+}
 $('apply').onclick = () => {
   if (!selected()) return;
-  const profile = $('profile').value;
-  selected().options = selected().pages.map(() => ({ ...emptyOptions(), gpu: defaults.gpu, deskew: profile !== 'digital', crop: profile !== 'digital', paper: profile === 'scan' ? .35 : profile === 'manga' ? .25 : 0, grayscale: profile === 'manga' }));
+  selected().options = selected().options.map(option => ({
+    ...profileOptions($('profile').value), excluded: !!option.excluded
+  }));
   clearDownloads(); showPage();
 };
 $('excluded').onchange = () => { selected().options[currentPage].excluded = $('excluded').checked; changed(); };
@@ -179,30 +188,42 @@ viewports.forEach((view, index) => view.addEventListener('scroll', () => {
 }));
 $('export').onclick = () => run(async () => {
   clearDownloads();
-  if (!books.length) return;
+  if (!books.length) return status('Voeg eerst een comic toe.');
+  let failed = 0;
   for (const [index, book] of books.entries()) {
     status(`Verwerken ${index + 1}/${books.length} · ${book.name}`);
-    const response = await api(`books/${book.id}/export`, json({ filename: book.name, options: book.options, workers: Number($('workers').value), allow_unreviewed: $('allow').checked }));
-    if ((response.headers.get('content-type') || '').includes('application/json')) {
-      const saved = await response.json();
-      const label = document.createElement('p'); label.textContent = 'Opgeslagen: ' + saved.saved;
-      $('downloads').append(label); continue;
+    const row = document.createElement('p');
+    $('downloads').append(row);
+    try {
+      const response = await api(`books/${book.id}/export`, json({
+        filename: book.name, options: book.options,
+        expected_directory: defaults.output_directory,
+        workers: Number($('workers').value), allow_unreviewed: $('allow').checked
+      }));
+      if ((response.headers.get('content-type') || '').includes('application/json')) {
+        row.textContent = 'Opgeslagen: ' + (await response.json()).saved;
+      } else {
+        const url = URL.createObjectURL(await response.blob());
+        downloads.push(url);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = book.name.replace(/\.(cbz|zip|cbr|rar)$/i, '') + '_verbeterd.cbz';
+        link.textContent = 'Download ' + link.download;
+        row.append(link);
+      }
+    } catch (error) {
+      failed++;
+      row.textContent = `${book.name} · Mislukt: ${error.message}`;
     }
-    const url = URL.createObjectURL(await response.blob());
-    downloads.push(url);
-    const link = document.createElement('a');
-    link.href = url; link.download = book.name.replace(/\.(cbz|zip|cbr)$/i, '') + '_verbeterd.cbz';
-    link.textContent = 'Download ' + link.download;
-    $('downloads').append(link);
   }
-  status('Batch voltooid. De uitvoer staat links vermeld.');
+  status(`${books.length - failed} van ${books.length} verwerkt · ${failed} mislukt. Zie de resultaten onder de exportknop.`);
 });
 $('theme').onclick = () => {
   document.body.classList.toggle('light');
   localStorage.setItem('comicgpu-light', document.body.classList.contains('light'));
 };
 document.body.classList.toggle('light', localStorage.getItem('comicgpu-light') === 'true');
-api('capabilities').then(response => response.json()).then(hardware => {
+const hardwareReady = api('capabilities').then(response => response.json()).then(hardware => {
   gpuAvailable = !!hardware.gpu;
   $('hardware').textContent = `${hardware.cpus} CPU-threads · ${hardware.gpu || 'CPU-verwerking beschikbaar'}`;
   const input = $('option-gpu'); if (input) input.disabled = !gpuAvailable;
@@ -213,14 +234,23 @@ function fillSettings() {
   $('settings-workers').value=defaults.workers;
   $('settings-profile').value=defaults.profile;
   $('settings-gpu').checked=defaults.gpu;
+}
+function applySettings() {
+  fillSettings();
+  $('destination').textContent = 'Uitvoer: ' + (defaults.output_directory || 'Download per comic');
   $('workers').value=defaults.workers;
   $('profile').value=defaults.profile;
 }
-$('settings-open').onclick=()=>{fillSettings();$('settings-dialog').hidden=false;document.querySelector('main').hidden=true;};
+$('settings-open').onclick=()=>{$('settings-message').textContent='';fillSettings();$('settings-dialog').hidden=false;document.querySelector('main').hidden=true;};
+$('change-output').onclick = $('settings-open').onclick;
 $('settings-close').onclick=()=>{$('settings-dialog').hidden=true;document.querySelector('main').hidden=false;};
-$('choose-output').onclick=async()=>{try{const data=await(await api('settings/folder',{method:'POST'})).json();if(data.path)$('output-directory').value=data.path;}catch(e){$('settings-message').textContent=e.message;}};
-$('settings-save').onclick=async()=>{try{
+$('choose-output').onclick=()=>run(async()=>{try{const data=await(await api('settings/folder',{method:'POST'})).json();if(data.path)$('output-directory').value=data.path;}catch(e){$('settings-message').textContent=e.message;}});
+$('settings-save').onclick=()=>run(async()=>{try{
  defaults=await(await api('settings',json({output_directory:$('output-directory').value,workers:Number($('settings-workers').value),profile:$('settings-profile').value,gpu:$('settings-gpu').checked}))).json();
- fillSettings();$('settings-message').textContent='Instellingen opgeslagen. Het profiel geldt voor nieuwe uploads.';
-}catch(e){$('settings-message').textContent=e.message;}};
-api('settings').then(r=>r.json()).then(s=>{defaults=s;fillSettings();}).catch(e=>status(e.message));
+ applySettings();$('settings-message').textContent='Instellingen opgeslagen. Het profiel geldt voor nieuwe uploads.';
+}catch(e){$('settings-message').textContent=e.message;}});
+run(async () => {
+  const [settings] = await Promise.all([api('settings').then(r => r.json()), hardwareReady]);
+  defaults = settings;
+  applySettings();
+});

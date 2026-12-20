@@ -3,3 +3,4 @@
 dialog{max-width:90vw;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:25px}dialog::backdrop{background:#0009}dialog input[type=text]{max-width:100%;padding:10px}
 
 [hidden]{display:none!important}#settings-dialog{margin:25px auto;max-width:900px;padding:30px}#settings-dialog input[type=text]{width:100%;padding:10px;font:inherit}
+#destination,#downloads{overflow-wrap:anywhere}#downloads p{border-top:1px solid var(--line);padding-top:12px}#downloads a{color:var(--accent)}

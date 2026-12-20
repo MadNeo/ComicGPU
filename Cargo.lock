@@ -716,7 +716,7 @@ dependencies = [
 
 [[package]]
 name = "comicgpu-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -735,7 +735,7 @@ dependencies = [
 
 [[package]]
 name = "comicgpu-desktop"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "comicgpu-server",
  "tauri",
@@ -744,7 +744,7 @@ dependencies = [
 
 [[package]]
 name = "comicgpu-server"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "axum",

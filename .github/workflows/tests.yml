@@ -11,7 +11,7 @@ jobs:
         with:
           components: rustfmt
       - run: cargo fmt --all --check
-      - run: cargo test --locked -p comicgpu-core
+      - run: cargo test --locked -p comicgpu-core -p comicgpu-server
       - run: cargo build --locked --release -p comicgpu-server
       - uses: actions/upload-artifact@v4
         with:
@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked -p comicgpu-core
+      - run: cargo test --locked -p comicgpu-core -p comicgpu-server
       - run: cargo build --locked --release -p comicgpu-server -p comicgpu-desktop
       - uses: actions/upload-artifact@v4
         with:

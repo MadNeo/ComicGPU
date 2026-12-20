@@ -4,3 +4,9 @@ services:
     ports:
       - "8501:8501"
     restart: unless-stopped
+    volumes:
+      - settings:/home/comic/.config/ComicGPU
+      - output:/home/comic/output
+volumes:
+  settings:
+  output:

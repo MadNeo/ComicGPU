@@ -16,4 +16,4 @@ printf '1 ICON "%s"\n' "$(pwd)/crates/desktop/icons/icon.ico" > "$build_dir/port
 x86_64-w64-mingw32-windres "$build_dir/portable.rc" -o "$build_dir/portable-icon.o"
 rustc --edition=2021 --target x86_64-pc-windows-gnu -C opt-level=2 -C strip=symbols \
   -C "link-arg=$build_dir/portable-icon.o" tools/portable-launcher.rs \
-  -o dist/ComicGPU-Windows-0.2.1-x64.exe
+  -o dist/ComicGPU-Windows-0.2.2-x64.exe

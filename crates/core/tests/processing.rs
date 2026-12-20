@@ -203,3 +203,35 @@ fn cbr_reads_embedded_rar_without_external_programs() {
     let zip = archive(vec![("1.png", png(fixture()).unwrap())]);
     assert_eq!(read_book(&zip, "misnamed.cbr").unwrap().pages.len(), 1);
 }
+
+#[test]
+fn ignores_macos_sidecars_and_accepts_jfif() {
+    let mut bytes = Cursor::new(Vec::new());
+    fixture()
+        .write_to(&mut bytes, image::ImageFormat::Jpeg)
+        .unwrap();
+    let data = archive(vec![
+        ("__MACOSX/1.jpg", vec![0]),
+        ("._2.jpg", vec![1]),
+        ("3.JFIF", bytes.into_inner()),
+    ]);
+    let book = read_book(&data, "test.cbz").unwrap();
+    assert_eq!(book.pages.len(), 1);
+    assert!(book.warnings.is_empty());
+    assert_eq!(book.pages[0].source_index, 0);
+}
+
+#[test]
+fn reports_invalid_or_unreadable_archives() {
+    assert!(read_book(b"invalid", "bad.cbr")
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("ZIP- of RAR"));
+    let data = archive(vec![("fout.jpg", vec![0])]);
+    assert!(read_book(&data, "bad.cbz")
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("fout.jpg"));
+}
